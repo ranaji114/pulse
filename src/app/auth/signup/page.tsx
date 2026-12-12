@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { signIn } from 'next-auth/react';
 import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline';
 
 export default function SignUp() {
@@ -52,7 +53,19 @@ export default function SignUp() {
       });
 
       if (response.ok) {
-        router.push('/auth/signin?message=Account created successfully');
+        // Sign the new user in right away, like Instagram does.
+        const result = await signIn('credentials', {
+          email: formData.email,
+          password: formData.password,
+          redirect: false,
+        });
+
+        if (result?.ok) {
+          router.push('/');
+          router.refresh();
+        } else {
+          router.push('/auth/signin?message=Account created successfully');
+        }
       } else {
         const data = await response.json();
         setError(data.message || 'An error occurred');

@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import AvatarCropModal from '@/components/profile/AvatarCropModal';
 
 interface AccountForm {
   username: string;
@@ -12,43 +14,11 @@ interface AccountForm {
   gender: string;
 }
 
-function resizeImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const url = URL.createObjectURL(file);
-
-    image.onload = () => {
-      const size = 400;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-
-      const context = canvas.getContext('2d');
-      if (!context) {
-        URL.revokeObjectURL(url);
-        reject(new Error('Could not read image'));
-        return;
-      }
-
-      const scale = Math.max(size / image.width, size / image.height);
-      const width = image.width * scale;
-      const height = image.height * scale;
-      context.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
-
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.85));
-    };
-
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Could not read image'));
-    };
-
-    image.src = url;
-  });
-}
-
 export default function AccountSettings() {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [cropSrc, setCropSrc] = useState('');
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [formData, setFormData] = useState<AccountForm>({
     username: '',
     fullName: '',
@@ -100,21 +70,55 @@ export default function AccountSettings() {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleProfilePictureChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleProfilePictureChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    if (file.size > 5_000_000) {
-      setError('Pick an image under 5 MB');
+    if (file.size > 10_000_000) {
+      setError('Pick an image under 10 MB');
       return;
     }
 
+    setError('');
+    setMessage('');
+    setCropSrc(URL.createObjectURL(file));
+  };
+
+  const closeCropper = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc('');
+  };
+
+  // Crop khatam hone par photo seedha upload ho jaati hai, jaise Instagram me.
+  const handleCroppedPhoto = async (dataUrl: string) => {
+    closeCropper();
+    setPreviewUrl(dataUrl);
+    setIsUploadingPhoto(true);
+    setError('');
+    setMessage('');
+
     try {
-      const resized = await resizeImage(file);
-      setPreviewUrl(resized);
-      setError('');
-    } catch {
-      setError('Could not read this image');
+      const response = await fetch('/api/users/me', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profilePicture: dataUrl }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        if (data.user?.profilePicture) setPreviewUrl(data.user.profilePicture);
+        setMessage('Photo updated');
+        router.refresh();
+      } else {
+        setError(data.message || 'Could not update your photo');
+      }
+    } catch (caught) {
+      console.error('Error updating profile picture:', caught);
+      setError('Could not update your photo');
+    } finally {
+      setIsUploadingPhoto(false);
     }
   };
 
@@ -190,16 +194,22 @@ export default function AccountSettings() {
             )}
           </div>
           <div>
-            <label className="block">
-              <span className="sr-only">Choose profile photo</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleProfilePictureChange}
-                className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-pink-50 file:text-pink-700 hover:file:bg-pink-100"
-              />
-            </label>
-            <p className="text-xs text-gray-500 mt-1">JPG, PNG or GIF. 5 MB max.</p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleProfilePictureChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploadingPhoto}
+              className="px-4 py-2 bg-pink-600 text-white text-sm font-semibold rounded-md hover:bg-pink-700 disabled:opacity-50"
+            >
+              {isUploadingPhoto ? 'Uploading...' : previewUrl ? 'Change photo' : 'Add photo'}
+            </button>
+            <p className="text-xs text-gray-500 mt-1">Pick a photo, then crop it.</p>
           </div>
         </div>
 
@@ -325,6 +335,13 @@ export default function AccountSettings() {
           </button>
         </div>
       </form>
+      {cropSrc && (
+        <AvatarCropModal
+          src={cropSrc}
+          onCancel={closeCropper}
+          onSave={handleCroppedPhoto}
+        />
+      )}
     </div>
   );
 }

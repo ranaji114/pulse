@@ -107,7 +107,7 @@ export default function ProfileHeader({
               {isOwnProfile ? (
                 <>
                   <Link
-                    href="/settings"
+                    href="/profile/edit"
                     className="px-4 py-1.5 bg-gray-100 text-gray-900 font-semibold rounded-md hover:bg-gray-200 transition-colors"
                   >
                     Edit profile
