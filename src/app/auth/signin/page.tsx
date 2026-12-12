@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { signIn, getSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -12,7 +12,13 @@ export default function SignIn() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const router = useRouter();
+
+  useEffect(() => {
+    const message = new URLSearchParams(window.location.search).get('message');
+    if (message) setNotice(message);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,12 +52,12 @@ export default function SignIn() {
       <div className="max-w-md w-full space-y-8">
         <div>
           <div className="mx-auto h-12 w-auto flex justify-center">
-            <h1 className="text-3xl font-bold instagram-gradient bg-clip-text text-transparent">
-              Instagram
+            <h1 className="text-3xl font-bold pulse-gradient bg-clip-text text-transparent">
+              Pulse
             </h1>
           </div>
           <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-            Sign in to your account
+            Sign in to Pulse
           </h2>
         </div>
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
@@ -101,6 +107,10 @@ export default function SignIn() {
             </div>
           </div>
 
+          {notice && (
+            <div className="text-green-600 text-sm text-center">{notice}</div>
+          )}
+
           {error && (
             <div className="text-red-600 text-sm text-center">{error}</div>
           )}
@@ -109,7 +119,7 @@ export default function SignIn() {
             <button
               type="submit"
               disabled={isLoading}
-              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white instagram-gradient hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
+              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white pulse-gradient hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
             >
               {isLoading ? 'Signing in...' : 'Sign in'}
             </button>
@@ -117,10 +127,10 @@ export default function SignIn() {
 
           <div className="text-center">
             <span className="text-sm text-gray-600">
-              Don't have an account?{' '}
+              Don&apos;t have an account?{' '}
               <Link
                 href="/auth/signup"
-                className="font-medium text-indigo-600 hover:text-indigo-500"
+                className="font-medium text-pink-600 hover:text-pink-500"
               >
                 Sign up
               </Link>

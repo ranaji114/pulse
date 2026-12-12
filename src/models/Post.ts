@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { Author } from './Author';
 
 export interface Post {
   _id?: ObjectId;
@@ -18,6 +19,8 @@ export interface Post {
   hideLikeCount: boolean;
   createdAt: Date;
   updatedAt: Date;
+  user?: Author;
+  isSaved?: boolean;
 }
 
 export interface Comment {
@@ -31,6 +34,7 @@ export interface Comment {
   repliesCount: number;
   createdAt: Date;
   updatedAt: Date;
+  user?: Author;
 }
 
 export interface Story {
@@ -43,4 +47,12 @@ export interface Story {
   viewsCount: number;
   expiresAt: Date;
   createdAt: Date;
+  textOverlays?: Array<{
+    id: string;
+    text: string;
+    x: number;
+    y: number;
+    color: string;
+    fontSize: number;
+  }>;
 }

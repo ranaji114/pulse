@@ -32,7 +32,7 @@ export default function CreateStoryPage() {
   const [currentText, setCurrentText] = useState('');
   const [selectedColor, setSelectedColor] = useState('#ffffff');
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [isCapturing, setIsCapturing] = useState(false);
+  const streamRef = useRef<MediaStream | null>(null);
   
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -48,9 +48,7 @@ export default function CreateStoryPage() {
     if (!session) router.push('/auth/signin');
     
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, [session, status, router]);
 
@@ -62,6 +60,7 @@ export default function CreateStoryPage() {
       });
       
       setStream(mediaStream);
+      streamRef.current = mediaStream;
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
       }
@@ -97,6 +96,7 @@ export default function CreateStoryPage() {
     if (stream) {
       stream.getTracks().forEach(track => track.stop());
       setStream(null);
+      streamRef.current = null;
     }
   };
 

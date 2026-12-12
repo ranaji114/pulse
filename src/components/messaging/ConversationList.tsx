@@ -1,41 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { formatDistanceToNow } from 'date-fns';
 import { MagnifyingGlassIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { useStore } from '@/store/useStore';
-import { Conversation } from '@/models/Message';
+import { ConversationView } from '@/models/Message';
 import SocketManager from '@/lib/socket';
 
 export default function ConversationList() {
   const { data: session } = useSession();
-  const { conversations, setConversations, activeConversation, setActiveConversation } = useStore();
+  const {
+    conversations,
+    setConversations,
+    activeConversation,
+    setActiveConversation,
+    setShowNewMessage,
+  } = useStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    fetchConversations();
-  }, []);
-
-  useEffect(() => {
-    // Listen for new messages
-    const socketManager = SocketManager.getInstance();
-    const socket = socketManager.getSocket();
-
-    if (socket) {
-      socket.on('new_message', (message) => {
-        // Update conversation list when new message arrives
-        fetchConversations();
-      });
-
-      return () => {
-        socket.off('new_message');
-      };
-    }
-  }, []);
-
-  const fetchConversations = async () => {
+  const fetchConversations = useCallback(async () => {
     try {
       const response = await fetch('/api/conversations');
       if (response.ok) {
@@ -47,15 +32,54 @@ export default function ConversationList() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [setConversations]);
 
-  const handleConversationClick = (conversation: Conversation) => {
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    const socket = SocketManager.getInstance().getSocket();
+    if (!socket) return;
+
+    const handleNewMessage = () => fetchConversations();
+
+    const updateOnline = (userId: string, isOnline: boolean) => {
+      setConversations((previous) =>
+        previous.map((conversation) => ({
+          ...conversation,
+          participants: conversation.participants.map((participant) =>
+            participant._id?.toString() === userId
+              ? { ...participant, isOnline }
+              : participant
+          ),
+        }))
+      );
+    };
+
+    const handleOnline = (userId: string) => updateOnline(userId, true);
+    const handleOffline = (userId: string) => updateOnline(userId, false);
+
+    socket.on('new_message', handleNewMessage);
+    socket.on('user_online', handleOnline);
+    socket.on('user_offline', handleOffline);
+
+    return () => {
+      socket.off('new_message', handleNewMessage);
+      socket.off('user_online', handleOnline);
+      socket.off('user_offline', handleOffline);
+    };
+  }, [fetchConversations, setConversations]);
+
+  const handleConversationClick = (conversation: ConversationView) => {
     setActiveConversation(conversation);
   };
 
-  const filteredConversations = conversations.filter(conversation =>
-    conversation.participants.some(participant =>
-      participant.username?.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredConversations = conversations.filter((conversation) =>
+    conversation.participants.some(
+      (participant) =>
+        participant._id?.toString() !== session?.user?.id &&
+        participant.username?.toLowerCase().includes(searchQuery.toLowerCase())
     )
   );
 
@@ -93,12 +117,16 @@ export default function ConversationList() {
       {/* Header */}
       <div className="p-4 border-b border-gray-200">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold">{session?.user?.name}</h2>
-          <button className="p-2 hover:bg-gray-100 rounded-full">
+          <h2 className="text-xl font-semibold">{session?.user?.username || 'Messages'}</h2>
+          <button
+            onClick={() => setShowNewMessage(true)}
+            className="p-2 hover:bg-gray-100 rounded-full"
+            aria-label="New message"
+          >
             <PencilSquareIcon className="w-5 h-5" />
           </button>
         </div>
-        
+
         {/* Search */}
         <div className="relative">
           <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -122,9 +150,9 @@ export default function ConversationList() {
           <div className="space-y-1">
             {filteredConversations.map((conversation) => {
               const otherParticipant = conversation.participants.find(
-                p => p._id !== session?.user?.id
+                (participant) => participant._id?.toString() !== session?.user?.id
               );
-              const isActive = activeConversation?._id === conversation._id;
+              const isActive = activeConversation?._id?.toString() === conversation._id?.toString();
               const unreadCount = conversation.unreadCount?.[session?.user?.id || ''] || 0;
 
               return (
@@ -153,14 +181,14 @@ export default function ConversationList() {
                       <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></div>
                     )}
                   </div>
-                  
+
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
                       <h3 className={`text-sm truncate ${
                         unreadCount > 0 ? 'font-semibold' : 'font-medium'
                       }`}>
-                        {conversation.isGroup 
-                          ? conversation.groupName 
+                        {conversation.isGroup
+                          ? conversation.groupName
                           : otherParticipant?.username || 'Unknown'
                         }
                       </h3>
@@ -170,12 +198,18 @@ export default function ConversationList() {
                         </span>
                       )}
                     </div>
-                    
+
                     <div className="flex items-center justify-between">
                       <p className={`text-sm text-gray-500 truncate ${
                         unreadCount > 0 ? 'font-medium text-gray-900' : ''
                       }`}>
-                        {conversation.lastMessage?.content || 'No messages yet'}
+                        {conversation.lastMessage
+                          ? conversation.lastMessage.messageType === 'image'
+                            ? 'Photo'
+                            : conversation.lastMessage.messageType === 'audio'
+                            ? 'Voice note'
+                            : conversation.lastMessage.content || 'Message'
+                          : 'No messages yet'}
                       </p>
                       {unreadCount > 0 && (
                         <span className="ml-2 px-2 py-1 bg-blue-500 text-white text-xs rounded-full">

@@ -1,12 +1,11 @@
 'use client';
 
-import { 
-  Squares2X2Icon, 
-  FilmIcon, 
+import {
+  Squares2X2Icon,
+  FilmIcon,
   UserGroupIcon,
   HashtagIcon,
-  MapPinIcon,
-  FireIcon
+  FireIcon,
 } from '@heroicons/react/24/outline';
 
 interface ExploreTabsProps {
@@ -19,8 +18,7 @@ export default function ExploreTabs({ activeTab, onTabChange }: ExploreTabsProps
     { id: 'all', label: 'All', icon: Squares2X2Icon },
     { id: 'reels', label: 'Reels', icon: FilmIcon },
     { id: 'people', label: 'People', icon: UserGroupIcon },
-    { id: 'hashtags', label: 'Tags', icon: HashtagIcon },
-    { id: 'places', label: 'Places', icon: MapPinIcon },
+    { id: 'tags', label: 'Tags', icon: HashtagIcon },
     { id: 'trending', label: 'Trending', icon: FireIcon },
   ];
 

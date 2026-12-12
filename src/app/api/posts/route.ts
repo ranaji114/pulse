@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { getDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Post } from '@/models/Post';
+import { uploadBuffer } from '@/lib/cloudinary';
 import sharp from 'sharp';
 
 export async function POST(request: NextRequest) {
@@ -28,25 +29,22 @@ export async function POST(request: NextRequest) {
     const db = await getDatabase();
     const userId = new ObjectId(session.user.id);
 
-    // Process and save images
+    // Resize with Sharp, then store the file on Cloudinary (CDN).
     const processedImages: string[] = [];
-    
+
     for (const image of images) {
       const buffer = Buffer.from(await image.arrayBuffer());
-      
-      // Process image with Sharp
+
       const processedBuffer = await sharp(buffer)
-        .resize(1080, 1080, { 
+        .resize(1080, 1080, {
           fit: 'inside',
-          withoutEnlargement: true 
+          withoutEnlargement: true,
         })
         .jpeg({ quality: 85 })
         .toBuffer();
 
-      // In a real app, you would upload to a cloud storage service
-      // For now, we'll create a base64 data URL
-      const base64Image = `data:image/jpeg;base64,${processedBuffer.toString('base64')}`;
-      processedImages.push(base64Image);
+      const uploaded = await uploadBuffer(processedBuffer, { folder: 'pulse/posts' });
+      processedImages.push(uploaded.url);
     }
 
     // Extract hashtags and mentions from caption

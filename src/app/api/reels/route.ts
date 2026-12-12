@@ -4,9 +4,9 @@ import { authOptions } from '@/lib/auth';
 import { getDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Reel } from '@/models/Reel';
-import sharp from 'sharp';
+import { uploadBuffer, videoThumbnailUrl } from '@/lib/cloudinary';
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -16,42 +16,58 @@ export async function GET(request: NextRequest) {
     const db = await getDatabase();
     const userId = new ObjectId(session.user.id);
 
-    // Get user's following list
-    const user = await db.collection('users').findOne({ _id: userId });
-    const following = user?.following || [];
+    const user = await db.collection('users').findOne(
+      { _id: userId },
+      { projection: { following: 1, blockedUsers: 1 } }
+    );
+    const following = (user?.following || []) as ObjectId[];
+    const blocked = (user?.blockedUsers || []) as ObjectId[];
 
-    // Include user's own reels and followed users' reels
-    const feedUserIds = [userId, ...following];
-
-    // Get reels from followed users and own reels
-    const reels = await db
-      .collection<Reel>('reels')
-      .find({
-        userId: { $in: feedUserIds },
-        isPublic: true,
-      })
-      .sort({ createdAt: -1 })
-      .limit(50)
+    // Public reels show to everyone. Private accounts need a follow.
+    const privateUsers = await db
+      .collection('users')
+      .find(
+        { isPrivate: true, _id: { $nin: [userId, ...following] } },
+        { projection: { _id: 1 } }
+      )
       .toArray();
 
-    // Get user details for each reel
-    const reelsWithUserData = await Promise.all(
-      reels.map(async (reel) => {
-        const reelUser = await db.collection('users').findOne(
-          { _id: reel.userId },
-          { projection: { username: 1, profilePicture: 1, isVerified: 1 } }
-        );
+    const hiddenUserIds = [...privateUsers.map((privateUser) => privateUser._id), ...blocked];
 
-        return {
-          ...reel,
-          user: reelUser,
-        };
-      })
+    // Single aggregation: author joined in the database (no N+1 queries).
+    const reelsWithUserData = await db
+      .collection<Reel>('reels')
+      .aggregate([
+        { $match: { isPublic: true, userId: { $nin: hiddenUserIds } } },
+        { $sort: { createdAt: -1 } },
+        { $limit: 50 },
+        {
+          $lookup: {
+            from: 'users',
+            localField: 'userId',
+            foreignField: '_id',
+            as: 'author',
+          },
+        },
+        { $unwind: { path: '$author', preserveNullAndEmptyArrays: true } },
+        {
+          $addFields: {
+            user: {
+              _id: '$author._id',
+              username: '$author.username',
+              profilePicture: '$author.profilePicture',
+              isVerified: '$author.isVerified',
+            },
+          },
+        },
+        { $project: { author: 0 } },
+      ])
+      .toArray();
+
+    return NextResponse.json(
+      { reels: reelsWithUserData },
+      { headers: { 'Cache-Control': 'private, max-age=10, stale-while-revalidate=30' } }
     );
-
-    return NextResponse.json({
-      reels: reelsWithUserData,
-    });
   } catch (error) {
     console.error('Error fetching reels:', error);
     return NextResponse.json(
@@ -83,25 +99,15 @@ export async function POST(request: NextRequest) {
     const db = await getDatabase();
     const userId = new ObjectId(session.user.id);
 
-    // Process video (in a real app, you'd upload to cloud storage)
+    // Upload the video to Cloudinary. It transcodes and serves it from a CDN.
     const videoBuffer = Buffer.from(await video.arrayBuffer());
-    
-    // Create thumbnail from video (using sharp for now, in production use ffmpeg)
-    let thumbnailUrl = '';
-    try {
-      // This is a placeholder - in production, extract frame from video
-      const thumbnailBuffer = await sharp(videoBuffer)
-        .resize(400, 600)
-        .jpeg({ quality: 80 })
-        .toBuffer();
-      
-      thumbnailUrl = `data:image/jpeg;base64,${thumbnailBuffer.toString('base64')}`;
-    } catch (error) {
-      console.log('Could not generate thumbnail:', error);
-    }
+    const uploaded = await uploadBuffer(videoBuffer, {
+      folder: 'pulse/reels',
+      resourceType: 'video',
+    });
 
-    // For demo purposes, convert video to base64 (in production, upload to cloud)
-    const videoUrl = `data:${video.type};base64,${videoBuffer.toString('base64')}`;
+    const videoUrl = uploaded.url;
+    const thumbnailUrl = videoThumbnailUrl(uploaded.url);
 
     // Extract hashtags from caption
     const hashtags = caption?.match(/#[\w]+/g)?.map(tag => tag.slice(1)) || [];

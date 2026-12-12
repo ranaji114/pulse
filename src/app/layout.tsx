@@ -6,8 +6,8 @@ import { Providers } from "@/components/Providers";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Instagram Clone",
-  description: "A complete Instagram clone built with Next.js",
+  title: "Pulse",
+  description: "Pulse - share photos, reels, stories and chat with friends",
 };
 
 export default function RootLayout({

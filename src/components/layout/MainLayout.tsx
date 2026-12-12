@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import Sidebar from './Sidebar';
 import MobileNavigation from './MobileNavigation';
 import CreatePostModal from '@/components/modals/CreatePostModal';
@@ -11,7 +10,6 @@ interface MainLayoutProps {
 }
 
 export default function MainLayout({ children }: MainLayoutProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const { showCreatePost } = useStore();
 
   return (

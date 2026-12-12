@@ -8,19 +8,25 @@ import {
   PlusCircleIcon,
   HeartIcon,
   UserIcon,
+  ChatBubbleLeftIcon,
+  FilmIcon,
 } from '@heroicons/react/24/outline';
 import {
   HomeIcon as HomeIconSolid,
   MagnifyingGlassIcon as SearchIconSolid,
   HeartIcon as HeartIconSolid,
   UserIcon as UserIconSolid,
+  ChatBubbleLeftIcon as MessageIconSolid,
+  FilmIcon as ReelsIconSolid,
 } from '@heroicons/react/24/solid';
 import { useStore } from '@/store/useStore';
 
 const navigation = [
   { name: 'Home', href: '/', icon: HomeIcon, activeIcon: HomeIconSolid },
   { name: 'Search', href: '/search', icon: MagnifyingGlassIcon, activeIcon: SearchIconSolid },
+  { name: 'Reels', href: '/reels', icon: FilmIcon, activeIcon: ReelsIconSolid },
   { name: 'Create', href: '#', icon: PlusCircleIcon, activeIcon: PlusCircleIcon, isButton: true },
+  { name: 'Messages', href: '/messages', icon: ChatBubbleLeftIcon, activeIcon: MessageIconSolid },
   { name: 'Notifications', href: '/notifications', icon: HeartIcon, activeIcon: HeartIconSolid },
   { name: 'Profile', href: '/profile', icon: UserIcon, activeIcon: UserIconSolid },
 ];
@@ -38,8 +44,8 @@ export default function MobileNavigation() {
       {/* Top Header */}
       <div className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-4 border-b border-gray-200 bg-white px-4 shadow-sm sm:gap-x-6 sm:px-6">
         <div className="flex flex-1 items-center justify-between">
-          <h1 className="text-xl font-bold instagram-gradient bg-clip-text text-transparent">
-            Instagram
+          <h1 className="text-xl font-bold pulse-gradient bg-clip-text text-transparent">
+            Pulse
           </h1>
           <div className="flex items-center gap-x-4">
             <Link

@@ -7,12 +7,12 @@ import MainLayout from '@/components/layout/MainLayout';
 import ConversationList from '@/components/messaging/ConversationList';
 import ChatWindow from '@/components/messaging/ChatWindow';
 import { useStore } from '@/store/useStore';
-import { Conversation } from '@/models/Message';
+import NewMessageModal from '@/components/messaging/NewMessageModal';
 
 export default function MessagesPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const { conversations, activeConversation, setActiveConversation } = useStore();
+  const { activeConversation, showNewMessage, setShowNewMessage } = useStore();
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -84,7 +84,7 @@ export default function MessagesPage() {
                     Send private photos and messages to a friend or group.
                   </p>
                   <button
-                    onClick={() => {/* TODO: Open new message modal */}}
+                    onClick={() => setShowNewMessage(true)}
                     className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600"
                   >
                     Send Message
@@ -95,6 +95,8 @@ export default function MessagesPage() {
           </div>
         </div>
       </div>
+
+      {showNewMessage && <NewMessageModal onClose={() => setShowNewMessage(false)} />}
     </MainLayout>
   );
 }

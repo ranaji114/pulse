@@ -1,242 +1,546 @@
 import SocketManager from './socket';
 
+export type CallState = 'idle' | 'ringing' | 'connecting' | 'active' | 'reconnecting' | 'ended';
+export type CallType = 'voice' | 'video';
+
 export interface CallOptions {
   video: boolean;
-  audio: boolean;
+}
+
+export interface IncomingCall {
+  from: string;
+  callType: CallType;
+  offer: RTCSessionDescriptionInit;
+}
+
+interface EventMap {
+  incoming: (data: IncomingCall) => void;
+  localStream: (stream: MediaStream) => void;
+  remoteStream: (stream: MediaStream) => void;
+  state: (state: CallState) => void;
+  ended: (reason: string) => void;
+  error: (message: string) => void;
+}
+
+function buildIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [];
+
+  const stunUrls = (
+    process.env.NEXT_PUBLIC_STUN_URLS ||
+    'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478'
+  )
+    .split(',')
+    .map((url) => url.trim())
+    .filter(Boolean);
+
+  servers.push({ urls: stunUrls });
+
+  // TURN is required when both peers sit behind strict NATs or mobile carriers.
+  // Set these three variables to a TURN provider for reliable calls.
+  const turnUrls = (process.env.NEXT_PUBLIC_TURN_URLS || '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter(Boolean);
+
+  if (turnUrls.length > 0) {
+    servers.push({
+      urls: turnUrls,
+      username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
+      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || '',
+    });
+  }
+
+  return servers;
 }
 
 export class WebRTCManager {
   private peerConnection: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
-  private socketManager: SocketManager;
-  private isInitiator = false;
+  private socketManager = SocketManager.getInstance();
+  private boundSocket: ReturnType<SocketManager['getSocket']> = null;
+  private bindTimer: number | null = null;
+  private remoteUserId: string | null = null;
+  private pendingCandidates: RTCIceCandidateInit[] = [];
+  private listeners = new Map<keyof EventMap, Set<(payload: never) => void>>();
+  private callType: CallType = 'voice';
+  private state: CallState = 'idle';
+  private facingMode: 'user' | 'environment' = 'user';
+  private disconnectProbe: number | null = null;
+  private audioElement: HTMLAudioElement | null = null;
+  private speakerOn = false;
 
-  constructor() {
-    this.socketManager = SocketManager.getInstance();
-    this.setupSocketListeners();
+  // ---- events ---------------------------------------------------------
+
+  on<K extends keyof EventMap>(event: K, listener: EventMap[K]): void {
+    if (!this.listeners.has(event)) {
+      this.listeners.set(event, new Set());
+    }
+    this.listeners.get(event)!.add(listener as (payload: never) => void);
   }
 
-  private setupSocketListeners() {
+  off<K extends keyof EventMap>(event: K, listener: EventMap[K]): void {
+    this.listeners.get(event)?.delete(listener as (payload: never) => void);
+  }
+
+  private emit<K extends keyof EventMap>(event: K, ...args: Parameters<EventMap[K]>): void {
+    this.listeners.get(event)?.forEach((listener) => {
+      (listener as unknown as (...params: Parameters<EventMap[K]>) => void)(...args);
+    });
+  }
+
+  private setState(next: CallState): void {
+    if (this.state === next) return;
+    this.state = next;
+    this.emit('state', next);
+  }
+
+  getState(): CallState {
+    return this.state;
+  }
+
+  // ---- socket wiring --------------------------------------------------
+
+  init(): void {
+    this.bindSocket();
+  }
+
+  private bindSocket(): void {
     const socket = this.socketManager.getSocket();
-    if (!socket) return;
 
-    socket.on('incoming_call', this.handleIncomingCall.bind(this));
-    socket.on('call_answered', this.handleCallAnswered.bind(this));
-    socket.on('call_rejected', this.handleCallRejected.bind(this));
-    socket.on('call_ended', this.handleCallEnded.bind(this));
-    socket.on('ice_candidate', this.handleIceCandidate.bind(this));
+    if (!socket) {
+      if (this.bindTimer === null) {
+        this.bindTimer = window.setInterval(() => {
+          if (this.socketManager.getSocket()) {
+            if (this.bindTimer) window.clearInterval(this.bindTimer);
+            this.bindTimer = null;
+            this.bindSocket();
+          }
+        }, 500);
+      }
+      return;
+    }
+
+    if (this.boundSocket === socket) return;
+    this.boundSocket = socket;
+
+    socket.on('incoming_call', (data: IncomingCall) => this.handleIncomingCall(data));
+    socket.on('call_answered', (data: { answer: RTCSessionDescriptionInit }) =>
+      this.handleCallAnswered(data)
+    );
+    socket.on('call_rejected', () => this.handleRemoteEnd('declined'));
+    socket.on('call_ended', () => this.handleRemoteEnd('ended'));
+    socket.on('ice_candidate', (data: { candidate: RTCIceCandidateInit }) =>
+      this.handleIceCandidate(data)
+    );
+    socket.on('renegotiate_offer', (data: { offer: RTCSessionDescriptionInit }) =>
+      this.handleRenegotiateOffer(data)
+    );
+    socket.on('renegotiate_answer', (data: { answer: RTCSessionDescriptionInit }) =>
+      this.handleRenegotiateAnswer(data)
+    );
   }
+
+  private emitSocket(event: string, payload: Record<string, unknown>): void {
+    const socket = this.socketManager.getSocket();
+    if (socket) socket.emit(event, payload);
+  }
+
+  // ---- call setup -----------------------------------------------------
 
   async initializeCall(targetUserId: string, options: CallOptions): Promise<void> {
-    this.isInitiator = true;
-    
     try {
-      // Get user media
-      this.localStream = await navigator.mediaDevices.getUserMedia({
-        video: options.video,
-        audio: options.audio,
-      });
+      this.reset();
+      this.remoteUserId = targetUserId;
+      this.callType = options.video ? 'video' : 'voice';
+      this.setState('ringing');
 
-      // Create peer connection
+      await this.openLocalMedia(options.video);
       this.createPeerConnection();
+      this.addLocalTracks();
 
-      // Add local stream to peer connection
-      this.localStream.getTracks().forEach(track => {
-        if (this.peerConnection && this.localStream) {
-          this.peerConnection.addTrack(track, this.localStream);
-        }
-      });
-
-      // Create offer
       const offer = await this.peerConnection!.createOffer();
       await this.peerConnection!.setLocalDescription(offer);
 
-      // Send call invitation
-      const socket = this.socketManager.getSocket();
-      if (socket) {
-        socket.emit('call_user', {
-          to: targetUserId,
-          from: socket.id,
-          callType: options.video ? 'video' : 'voice',
-          offer: offer,
-        });
-      }
+      this.emitSocket('call_user', {
+        to: targetUserId,
+        callType: this.callType,
+        offer,
+      });
     } catch (error) {
-      console.error('Error initializing call:', error);
-      throw error;
+      console.error('Error starting call:', error);
+      this.fail('Cannot access camera or microphone');
     }
   }
 
-  async answerCall(offer: RTCSessionDescriptionInit): Promise<void> {
-    this.isInitiator = false;
-
+  async answerCall(
+    offer: RTCSessionDescriptionInit,
+    callerId: string,
+    callType: CallType,
+    withVideo = true
+  ): Promise<void> {
     try {
-      // Get user media
-      this.localStream = await navigator.mediaDevices.getUserMedia({
-        video: true, // You might want to make this configurable
-        audio: true,
-      });
+      this.reset();
+      this.remoteUserId = callerId;
+      this.callType = callType;
+      this.setState('connecting');
 
-      // Create peer connection
+      await this.openLocalMedia(callType === 'video' && withVideo);
       this.createPeerConnection();
+      this.addLocalTracks();
 
-      // Add local stream to peer connection
-      this.localStream.getTracks().forEach(track => {
-        if (this.peerConnection && this.localStream) {
-          this.peerConnection.addTrack(track, this.localStream);
-        }
-      });
-
-      // Set remote description
       await this.peerConnection!.setRemoteDescription(offer);
+      await this.flushPendingCandidates();
 
-      // Create answer
       const answer = await this.peerConnection!.createAnswer();
       await this.peerConnection!.setLocalDescription(answer);
 
-      // Send answer
-      const socket = this.socketManager.getSocket();
-      if (socket) {
-        socket.emit('answer_call', {
-          to: socket.id, // This should be the caller's socket ID
-          answer: answer,
-        });
-      }
+      this.emitSocket('answer_call', { to: callerId, answer });
     } catch (error) {
       console.error('Error answering call:', error);
-      throw error;
+      this.fail('Cannot access camera or microphone');
     }
   }
 
-  rejectCall(targetUserId: string): void {
-    const socket = this.socketManager.getSocket();
-    if (socket) {
-      socket.emit('reject_call', {
-        to: targetUserId,
-      });
-    }
-  }
+  private async openLocalMedia(video: boolean): Promise<void> {
+    this.localStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: video
+        ? {
+            facingMode: this.facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          }
+        : false,
+    });
 
-  endCall(targetUserId: string): void {
-    const socket = this.socketManager.getSocket();
-    if (socket) {
-      socket.emit('end_call', {
-        to: targetUserId,
-      });
-    }
-    this.cleanup();
+    this.emit('localStream', this.localStream);
   }
 
   private createPeerConnection(): void {
-    const configuration: RTCConfiguration = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-      ],
-    };
+    this.peerConnection = new RTCPeerConnection({
+      iceServers: buildIceServers(),
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
 
-    this.peerConnection = new RTCPeerConnection(configuration);
-
-    // Handle ICE candidates
     this.peerConnection.onicecandidate = (event) => {
-      if (event.candidate) {
-        const socket = this.socketManager.getSocket();
-        if (socket) {
-          socket.emit('ice_candidate', {
-            to: socket.id, // This should be the other peer's socket ID
-            candidate: event.candidate,
-          });
-        }
+      if (event.candidate && this.remoteUserId) {
+        this.emitSocket('ice_candidate', {
+          to: this.remoteUserId,
+          candidate: event.candidate,
+        });
       }
     };
 
-    // Handle remote stream
     this.peerConnection.ontrack = (event) => {
-      this.remoteStream = event.streams[0];
-      // Emit event for UI to handle
-      this.onRemoteStream?.(this.remoteStream);
+      if (!this.remoteStream) this.remoteStream = new MediaStream();
+      if (!this.remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+        this.remoteStream.addTrack(event.track);
+      }
+      this.emit('remoteStream', this.remoteStream);
     };
 
-    // Handle connection state changes
     this.peerConnection.onconnectionstatechange = () => {
-      console.log('Connection state:', this.peerConnection?.connectionState);
-      this.onConnectionStateChange?.(this.peerConnection?.connectionState || 'closed');
+      const connectionState = this.peerConnection?.connectionState;
+
+      if (connectionState === 'connected') {
+        this.clearDisconnectProbe();
+        this.setState('active');
+      } else if (connectionState === 'disconnected') {
+        this.setState('reconnecting');
+        this.scheduleDisconnectProbe();
+      } else if (connectionState === 'failed') {
+        this.restartIce();
+      }
+    };
+
+    this.peerConnection.oniceconnectionstatechange = () => {
+      const iceState = this.peerConnection?.iceConnectionState;
+      if (iceState === 'connected' || iceState === 'completed') {
+        this.clearDisconnectProbe();
+        this.setState('active');
+      } else if (iceState === 'failed') {
+        this.restartIce();
+      }
     };
   }
 
-  private async handleIncomingCall(data: any): Promise<void> {
-    // Emit event for UI to show incoming call modal
-    this.onIncomingCall?.(data);
+  private addLocalTracks(): void {
+    if (!this.peerConnection || !this.localStream) return;
+    this.localStream.getTracks().forEach((track) => {
+      this.peerConnection!.addTrack(track, this.localStream!);
+    });
   }
 
-  private async handleCallAnswered(data: any): Promise<void> {
-    if (this.peerConnection) {
+  private scheduleDisconnectProbe(): void {
+    this.clearDisconnectProbe();
+    this.disconnectProbe = window.setTimeout(() => {
+      if (
+        this.peerConnection?.connectionState === 'disconnected' ||
+        this.peerConnection?.iceConnectionState === 'disconnected'
+      ) {
+        this.restartIce();
+      }
+    }, 4000);
+  }
+
+  private clearDisconnectProbe(): void {
+    if (this.disconnectProbe !== null) {
+      window.clearTimeout(this.disconnectProbe);
+      this.disconnectProbe = null;
+    }
+  }
+
+  // ICE restart keeps a long call alive when the network path changes.
+  private async restartIce(): Promise<void> {
+    if (!this.peerConnection || !this.remoteUserId) return;
+
+    this.setState('reconnecting');
+
+    try {
+      this.peerConnection.restartIce();
+      const offer = await this.peerConnection.createOffer({ iceRestart: true });
+      await this.peerConnection.setLocalDescription(offer);
+      this.emitSocket('renegotiate_offer', { to: this.remoteUserId, offer });
+    } catch (error) {
+      console.error('ICE restart failed:', error);
+      this.fail('Connection lost');
+    }
+  }
+
+  private async handleRenegotiateOffer(data: { offer: RTCSessionDescriptionInit }): Promise<void> {
+    if (!this.peerConnection || !this.remoteUserId) return;
+
+    try {
+      await this.peerConnection.setRemoteDescription(data.offer);
+      await this.flushPendingCandidates();
+      const answer = await this.peerConnection.createAnswer();
+      await this.peerConnection.setLocalDescription(answer);
+      this.emitSocket('renegotiate_answer', { to: this.remoteUserId, answer });
+      this.setState('connecting');
+    } catch (error) {
+      console.error('Renegotiation failed:', error);
+    }
+  }
+
+  private async handleRenegotiateAnswer(data: { answer: RTCSessionDescriptionInit }): Promise<void> {
+    if (!this.peerConnection || this.peerConnection.signalingState !== 'have-local-offer') return;
+
+    try {
       await this.peerConnection.setRemoteDescription(data.answer);
+      await this.flushPendingCandidates();
+    } catch (error) {
+      console.error('Could not apply renegotiation answer:', error);
     }
   }
 
-  private handleCallRejected(): void {
-    this.onCallRejected?.();
-    this.cleanup();
+  // ---- incoming / answered -------------------------------------------
+
+  private handleIncomingCall(data: IncomingCall): void {
+    if (this.state !== 'idle' && this.state !== 'ended') return;
+    this.remoteUserId = data.from;
+    this.callType = data.callType;
+    this.setState('ringing');
+    this.emit('incoming', data);
   }
 
-  private handleCallEnded(): void {
-    this.onCallEnded?.();
-    this.cleanup();
+  private async handleCallAnswered(data: { answer: RTCSessionDescriptionInit }): Promise<void> {
+    if (!this.peerConnection) return;
+    if (this.peerConnection.signalingState !== 'have-local-offer') return;
+
+    try {
+      await this.peerConnection.setRemoteDescription(data.answer);
+      await this.flushPendingCandidates();
+      this.setState('connecting');
+    } catch (error) {
+      console.error('Could not apply call answer:', error);
+    }
   }
 
-  private async handleIceCandidate(data: any): Promise<void> {
-    if (this.peerConnection) {
+  private async handleIceCandidate(data: { candidate: RTCIceCandidateInit }): Promise<void> {
+    if (!this.peerConnection || !this.peerConnection.remoteDescription) {
+      this.pendingCandidates.push(data.candidate);
+      return;
+    }
+
+    try {
       await this.peerConnection.addIceCandidate(data.candidate);
+    } catch (error) {
+      console.error('Error adding ICE candidate:', error);
     }
   }
 
-  private cleanup(): void {
+  private async flushPendingCandidates(): Promise<void> {
+    if (!this.peerConnection) return;
+    const queued = [...this.pendingCandidates];
+    this.pendingCandidates = [];
+
+    for (const candidate of queued) {
+      try {
+        await this.peerConnection.addIceCandidate(candidate);
+      } catch (error) {
+        console.error('Error adding queued ICE candidate:', error);
+      }
+    }
+  }
+
+  private handleRemoteEnd(reason: string): void {
+    this.reset();
+    this.setState('ended');
+    this.emit('ended', reason);
+  }
+
+  private fail(message: string): void {
+    this.emit('error', message);
+    this.reset();
+    this.setState('ended');
+    this.emit('ended', 'failed');
+  }
+
+  // ---- controls -------------------------------------------------------
+
+  toggleAudio(): boolean {
+    const track = this.localStream?.getAudioTracks()[0];
+    if (!track) return false;
+    track.enabled = !track.enabled;
+    return track.enabled;
+  }
+
+  setMuted(muted: boolean): void {
+    const track = this.localStream?.getAudioTracks()[0];
+    if (track) track.enabled = !muted;
+  }
+
+  toggleVideo(): boolean {
+    const track = this.localStream?.getVideoTracks()[0];
+    if (!track) return false;
+    track.enabled = !track.enabled;
+    return track.enabled;
+  }
+
+  async switchCamera(): Promise<void> {
+    if (!this.localStream || this.callType !== 'video') return;
+
+    const nextFacing = this.facingMode === 'user' ? 'environment' : 'user';
+
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: nextFacing },
+        audio: false,
+      });
+      const newTrack = newStream.getVideoTracks()[0];
+      if (!newTrack) return;
+
+      const sender = this.peerConnection
+        ?.getSenders()
+        .find((item) => item.track?.kind === 'video');
+
+      if (sender) await sender.replaceTrack(newTrack);
+
+      this.localStream.getVideoTracks().forEach((track) => {
+        track.stop();
+        this.localStream?.removeTrack(track);
+      });
+      this.localStream.addTrack(newTrack);
+      this.facingMode = nextFacing;
+      this.emit('localStream', this.localStream);
+    } catch (error) {
+      console.error('Could not switch camera:', error);
+    }
+  }
+
+  attachAudioElement(element: HTMLAudioElement | null): void {
+    this.audioElement = element;
+  }
+
+  async setSpeaker(on: boolean): Promise<void> {
+    this.speakerOn = on;
+
+    // Android WebView: the native bridge changes the audio route.
+    const native = (window as unknown as { PulseAudio?: { setSpeaker?: (value: boolean) => void } })
+      .PulseAudio;
+    if (native?.setSpeaker) {
+      native.setSpeaker(on);
+      return;
+    }
+
+    // Chrome fallback (desktop). Not reliable inside an Android WebView.
+    const element = this.audioElement as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (element?.setSinkId) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const speaker = devices.find(
+          (device) => device.kind === 'audiooutput' && device.deviceId === 'communications'
+        );
+        await element.setSinkId(on ? speaker?.deviceId || 'default' : '');
+      } catch {
+        // Ignore: device may not expose output selection.
+      }
+    }
+  }
+
+  isSpeakerOn(): boolean {
+    return this.speakerOn;
+  }
+
+  endCall(): void {
+    if (this.remoteUserId) {
+      this.emitSocket('end_call', { to: this.remoteUserId });
+    }
+    this.reset();
+    this.setState('ended');
+    this.emit('ended', 'ended');
+  }
+
+  rejectCall(): void {
+    if (this.remoteUserId) {
+      this.emitSocket('reject_call', { to: this.remoteUserId });
+    }
+    this.reset();
+    this.setState('ended');
+    this.emit('ended', 'declined');
+  }
+
+  reset(): void {
+    this.clearDisconnectProbe();
+
     if (this.localStream) {
-      this.localStream.getTracks().forEach(track => track.stop());
+      this.localStream.getTracks().forEach((track) => track.stop());
       this.localStream = null;
     }
 
     if (this.peerConnection) {
+      this.peerConnection.onicecandidate = null;
+      this.peerConnection.ontrack = null;
+      this.peerConnection.onconnectionstatechange = null;
+      this.peerConnection.oniceconnectionstatechange = null;
       this.peerConnection.close();
       this.peerConnection = null;
     }
 
+    // Reset the Android audio route after the call.
+    const native = (window as unknown as { PulseAudio?: { resetAudio?: () => void } }).PulseAudio;
+    if (native?.resetAudio) native.resetAudio();
+
     this.remoteStream = null;
+    this.remoteUserId = null;
+    this.pendingCandidates = [];
+    this.callType = 'voice';
+    this.facingMode = 'user';
+    this.speakerOn = false;
   }
+}
 
-  // Event handlers (to be set by the UI)
-  onIncomingCall?: (data: any) => void;
-  onCallRejected?: () => void;
-  onCallEnded?: () => void;
-  onRemoteStream?: (stream: MediaStream) => void;
-  onConnectionStateChange?: (state: string) => void;
+let callManager: WebRTCManager | null = null;
 
-  // Getters
-  getLocalStream(): MediaStream | null {
-    return this.localStream;
+export function getCallManager(): WebRTCManager {
+  if (!callManager) {
+    callManager = new WebRTCManager();
   }
-
-  getRemoteStream(): MediaStream | null {
-    return this.remoteStream;
-  }
-
-  toggleVideo(): void {
-    if (this.localStream) {
-      const videoTrack = this.localStream.getVideoTracks()[0];
-      if (videoTrack) {
-        videoTrack.enabled = !videoTrack.enabled;
-      }
-    }
-  }
-
-  toggleAudio(): void {
-    if (this.localStream) {
-      const audioTrack = this.localStream.getAudioTracks()[0];
-      if (audioTrack) {
-        audioTrack.enabled = !audioTrack.enabled;
-      }
-    }
-  }
+  return callManager;
 }

@@ -4,7 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { getDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -17,7 +17,18 @@ export async function GET(request: NextRequest) {
     // Get user's following list to exclude from explore
     const user = await db.collection('users').findOne({ _id: userId });
     const following = user?.following || [];
-    const excludeUserIds = [userId, ...following];
+
+    // Private accounts stay out of explore unless you already follow them.
+    const privateUsers = await db
+      .collection('users')
+      .find({ isPrivate: true }, { projection: { _id: 1 } })
+      .toArray();
+
+    const excludeUserIds = [
+      userId,
+      ...following,
+      ...privateUsers.map((privateUser) => privateUser._id),
+    ];
 
     // Get posts from users not followed (explore algorithm)
     const posts = await db

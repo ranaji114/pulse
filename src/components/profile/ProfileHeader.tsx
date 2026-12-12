@@ -1,27 +1,40 @@
 'use client';
 
 import { useState } from 'react';
-import { useSession } from 'next-auth/react';
-import { 
-  Cog6ToothIcon, 
-  UserPlusIcon, 
-  ChatBubbleLeftIcon,
-  EllipsisHorizontalIcon 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  Cog6ToothIcon,
+  EllipsisHorizontalIcon
 } from '@heroicons/react/24/outline';
 import { User } from '@/models/User';
+import { useStore } from '@/store/useStore';
 
 interface ProfileHeaderProps {
   user: User;
   postsCount: number;
   isOwnProfile?: boolean;
+  initialIsFollowing?: boolean;
+  onFollowChange?: (isFollowing: boolean) => void;
 }
 
-export default function ProfileHeader({ user, postsCount, isOwnProfile = true }: ProfileHeaderProps) {
-  const { data: session } = useSession();
-  const [isFollowing, setIsFollowing] = useState(false);
+export default function ProfileHeader({
+  user,
+  postsCount,
+  isOwnProfile = true,
+  initialIsFollowing = false,
+  onFollowChange,
+}: ProfileHeaderProps) {
+  const router = useRouter();
+  const { setActiveConversation, setConversations } = useStore();
+  const [isFollowing, setIsFollowing] = useState(initialIsFollowing);
   const [followersCount, setFollowersCount] = useState(user.followers?.length || 0);
+  const [isBusy, setIsBusy] = useState(false);
 
   const handleFollow = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+
     try {
       const response = await fetch(`/api/users/${user._id}/follow`, {
         method: 'POST',
@@ -31,15 +44,32 @@ export default function ProfileHeader({ user, postsCount, isOwnProfile = true }:
         const data = await response.json();
         setIsFollowing(data.isFollowing);
         setFollowersCount(data.followersCount);
+        onFollowChange?.(data.isFollowing);
       }
     } catch (error) {
       console.error('Error following user:', error);
+    } finally {
+      setIsBusy(false);
     }
   };
 
-  const handleMessage = () => {
-    // TODO: Create conversation and redirect to messages
-    console.log('Message user');
+  const handleMessage = async () => {
+    try {
+      const response = await fetch('/api/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participantIds: [user._id?.toString()] }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setActiveConversation(data.conversation);
+        setConversations([data.conversation]);
+        router.push('/messages');
+      }
+    } catch (error) {
+      console.error('Error starting conversation:', error);
+    }
   };
 
   return (
@@ -76,21 +106,28 @@ export default function ProfileHeader({ user, postsCount, isOwnProfile = true }:
             <div className="flex justify-center md:justify-start space-x-2">
               {isOwnProfile ? (
                 <>
-                  <button className="px-4 py-1.5 bg-gray-100 text-gray-900 font-semibold rounded-md hover:bg-gray-200 transition-colors">
+                  <Link
+                    href="/settings"
+                    className="px-4 py-1.5 bg-gray-100 text-gray-900 font-semibold rounded-md hover:bg-gray-200 transition-colors"
+                  >
                     Edit profile
-                  </button>
-                  <button className="p-1.5 bg-gray-100 text-gray-900 rounded-md hover:bg-gray-200 transition-colors">
+                  </Link>
+                  <Link
+                    href="/settings"
+                    className="p-1.5 bg-gray-100 text-gray-900 rounded-md hover:bg-gray-200 transition-colors"
+                  >
                     <Cog6ToothIcon className="w-5 h-5" />
-                  </button>
+                  </Link>
                 </>
               ) : (
                 <>
                   <button
                     onClick={handleFollow}
-                    className={`px-4 py-1.5 font-semibold rounded-md transition-colors ${
+                    disabled={isBusy}
+                    className={`px-4 py-1.5 font-semibold rounded-md transition-colors disabled:opacity-50 ${
                       isFollowing
                         ? 'bg-gray-100 text-gray-900 hover:bg-gray-200'
-                        : 'bg-blue-500 text-white hover:bg-blue-600'
+                        : 'bg-pink-600 text-white hover:bg-pink-700'
                     }`}
                   >
                     {isFollowing ? 'Following' : 'Follow'}
@@ -100,9 +137,6 @@ export default function ProfileHeader({ user, postsCount, isOwnProfile = true }:
                     className="px-4 py-1.5 bg-gray-100 text-gray-900 font-semibold rounded-md hover:bg-gray-200 transition-colors"
                   >
                     Message
-                  </button>
-                  <button className="p-1.5 bg-gray-100 text-gray-900 rounded-md hover:bg-gray-200 transition-colors">
-                    <UserPlusIcon className="w-5 h-5" />
                   </button>
                   <button className="p-1.5 bg-gray-100 text-gray-900 rounded-md hover:bg-gray-200 transition-colors">
                     <EllipsisHorizontalIcon className="w-5 h-5" />

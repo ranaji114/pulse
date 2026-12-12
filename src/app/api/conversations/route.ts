@@ -5,7 +5,7 @@ import { getDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Conversation } from '@/models/Message';
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -99,7 +99,22 @@ export async function POST(request: NextRequest) {
       });
 
       if (existingConversation) {
-        return NextResponse.json({ conversation: existingConversation });
+        const participantDetails = await Promise.all(
+          existingConversation.participants.map(async (participantId: ObjectId) => {
+            const user = await db.collection('users').findOne(
+              { _id: participantId },
+              { projection: { username: 1, fullName: 1, profilePicture: 1, isOnline: 1 } }
+            );
+            return { _id: participantId, ...user };
+          })
+        );
+
+        return NextResponse.json({
+          conversation: {
+            ...existingConversation,
+            participants: participantDetails,
+          },
+        });
       }
     }
 
@@ -109,7 +124,7 @@ export async function POST(request: NextRequest) {
       isGroup: isGroup || false,
       groupName: isGroup ? groupName : undefined,
       groupAdmins: isGroup ? [userId] : undefined,
-      unreadCount: {},
+      unreadCount: { [userId.toString()]: 0 },
       createdAt: new Date(),
       updatedAt: new Date(),
     };

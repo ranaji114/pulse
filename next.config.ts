@@ -1,15 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  typescript: {
-    // Disable TypeScript errors during build
-    ignoreBuildErrors: true,
-  },
-  eslint: {
-    // Disable ESLint errors during build
-    ignoreDuringBuilds: true,
-  },
+  // The dev server is opened from a phone over the LAN, so allow that origin.
+  allowedDevOrigins: ["10.32.212.71", "10.32.212.71:3000", "*.trycloudflare.com"],
 };
 
 export default nextConfig;

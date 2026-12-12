@@ -50,8 +50,8 @@ export default function Sidebar() {
   return (
     <div className="flex grow flex-col gap-y-5 overflow-y-auto bg-white px-6 pb-4 shadow-sm">
       <div className="flex h-16 shrink-0 items-center">
-        <h1 className="text-2xl font-bold instagram-gradient bg-clip-text text-transparent">
-          Instagram
+        <h1 className="text-2xl font-bold pulse-gradient bg-clip-text text-transparent">
+          Pulse
         </h1>
       </div>
       <nav className="flex flex-1 flex-col">

@@ -11,6 +11,9 @@ export interface User {
   isPrivate: boolean;
   followers: ObjectId[];
   following: ObjectId[];
+  savedPosts?: ObjectId[];
+  savedReels?: ObjectId[];
+  blockedUsers?: ObjectId[];
   postsCount: number;
   isVerified: boolean;
   createdAt: Date;

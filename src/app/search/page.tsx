@@ -2,16 +2,19 @@
 
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import MainLayout from '@/components/layout/MainLayout';
 import { UserProfile } from '@/models/User';
+import { Post } from '@/models/Post';
 
 export default function SearchPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
+  const [postResults, setPostResults] = useState<Post[]>([]);
   const [recentSearches, setRecentSearches] = useState<UserProfile[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -19,6 +22,24 @@ export default function SearchPage() {
     if (status === 'loading') return;
     if (!session) router.push('/auth/signin');
   }, [session, status, router]);
+
+  const performSearch = useCallback(async () => {
+    if (!searchQuery.trim()) return;
+
+    setIsLoading(true);
+    try {
+      const response = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
+      if (response.ok) {
+        const data = await response.json();
+        setSearchResults(data.users || []);
+        setPostResults(data.posts || []);
+      }
+    } catch (error) {
+      console.error('Error searching:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery]);
 
   useEffect(() => {
     if (searchQuery.trim()) {
@@ -29,29 +50,14 @@ export default function SearchPage() {
       return () => clearTimeout(timeoutId);
     } else {
       setSearchResults([]);
+      setPostResults([]);
     }
-  }, [searchQuery]);
-
-  const performSearch = async () => {
-    if (!searchQuery.trim()) return;
-
-    setIsLoading(true);
-    try {
-      const response = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
-      if (response.ok) {
-        const data = await response.json();
-        setSearchResults(data.users);
-      }
-    } catch (error) {
-      console.error('Error searching:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  }, [searchQuery, performSearch]);
 
   const clearSearch = () => {
     setSearchQuery('');
     setSearchResults([]);
+    setPostResults([]);
   };
 
   const handleUserClick = (user: UserProfile) => {
@@ -122,7 +128,7 @@ export default function SearchPage() {
                 ))}
               </div>
             ) : searchQuery ? (
-              searchResults.length > 0 ? (
+              searchResults.length > 0 || postResults.length > 0 ? (
                 <div className="p-2">
                   {searchResults.map((user) => (
                     <div
@@ -161,10 +167,43 @@ export default function SearchPage() {
                       </div>
                     </div>
                   ))}
+
+                  {postResults.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-gray-100">
+                      <p className="px-3 pb-1 text-xs font-semibold text-gray-500 uppercase">
+                        Posts
+                      </p>
+                      {postResults.map((post) => (
+                        <Link
+                          key={post._id?.toString()}
+                          href={`/posts/${post._id?.toString()}`}
+                          className="flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-lg"
+                        >
+                          <div className="w-12 h-12 rounded-md bg-gray-200 overflow-hidden flex-shrink-0">
+                            {post.images?.[0] && (
+                              <img
+                                src={post.images[0]}
+                                alt="Post"
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-gray-900 truncate">
+                              @{post.user?.username || 'user'}
+                            </p>
+                            <p className="text-sm text-gray-500 truncate">
+                              {post.caption || 'Photo post'}
+                            </p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-8 text-center text-gray-500">
-                  No results found for "{searchQuery}"
+                  No results found for &quot;{searchQuery}&quot;
                 </div>
               )
             ) : (

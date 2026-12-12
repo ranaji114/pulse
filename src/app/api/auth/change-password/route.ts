@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { connectToDatabase } from '@/lib/mongodb';
+import { getDatabase } from '@/lib/mongodb';
 import bcrypt from 'bcryptjs';
 
 export async function POST(request: NextRequest) {
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const { db } = await connectToDatabase();
+        const db = await getDatabase();
 
         // Find the user
         const user = await db.collection('users').findOne({

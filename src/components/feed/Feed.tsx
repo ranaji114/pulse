@@ -1,38 +1,77 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Stories from './Stories';
 import PostCard from './PostCard';
+import FeedReelCard from './FeedReelCard';
 import SuggestedUsers from './SuggestedUsers';
 import { useStore } from '@/store/useStore';
+import { Reel } from '@/models/Reel';
 import { Post } from '@/models/Post';
+
+type FeedItem =
+  | { kind: 'post'; id: string; createdAt: Date; data: Post }
+  | { kind: 'reel'; id: string; createdAt: Date; data: Reel };
 
 export default function Feed() {
   const { data: session } = useSession();
   const { posts, setPosts, isLoading, setIsLoading } = useStore();
+  const [reels, setReels] = useState<Reel[]>([]);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    fetchPosts();
-  }, []);
-
-  const fetchPosts = async () => {
+  const fetchPosts = useCallback(async () => {
     try {
       setIsLoading(true);
-      const response = await fetch('/api/posts/feed');
-      if (response.ok) {
-        const data = await response.json();
-        setPosts(data.posts);
-      } else {
+      setError('');
+
+      const [postsResponse, reelsResponse] = await Promise.all([
+        fetch('/api/posts/feed'),
+        fetch('/api/reels'),
+      ]);
+
+      if (!postsResponse.ok) {
         setError('Failed to load posts');
+        return;
+      }
+
+      const postsData = await postsResponse.json();
+      setPosts(postsData.posts || []);
+
+      if (reelsResponse.ok) {
+        const reelsData = await reelsResponse.json();
+        setReels(reelsData.reels || []);
       }
     } catch (error) {
       setError('An error occurred while loading posts');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [setIsLoading, setPosts]);
+
+  useEffect(() => {
+    fetchPosts();
+  }, [fetchPosts]);
+
+  // Merge posts and reels into one list, newest first.
+  const items = useMemo<FeedItem[]>(() => {
+    const merged: FeedItem[] = [
+      ...posts.map((post) => ({
+        kind: 'post' as const,
+        id: post._id?.toString() || '',
+        createdAt: new Date(post.createdAt),
+        data: post,
+      })),
+      ...reels.map((reel) => ({
+        kind: 'reel' as const,
+        id: reel._id?.toString() || '',
+        createdAt: new Date(reel.createdAt),
+        data: reel,
+      })),
+    ];
+
+    return merged.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }, [posts, reels]);
 
   if (isLoading) {
     return (
@@ -49,7 +88,7 @@ export default function Feed() {
               ))}
             </div>
           </div>
-          
+
           {/* Posts skeleton */}
           {[...Array(3)].map((_, i) => (
             <div key={i} className="bg-white rounded-lg post-shadow">
@@ -86,8 +125,8 @@ export default function Feed() {
           <div className="space-y-6">
             {/* Stories */}
             <Stories />
-            
-            {/* Posts */}
+
+            {/* Posts and reels, newest first */}
             {error ? (
               <div className="bg-white rounded-lg p-8 text-center post-shadow">
                 <p className="text-gray-500">{error}</p>
@@ -98,29 +137,33 @@ export default function Feed() {
                   Try Again
                 </button>
               </div>
-            ) : posts.length === 0 ? (
+            ) : items.length === 0 ? (
               <div className="bg-white rounded-lg p-8 text-center post-shadow">
                 <h3 className="text-lg font-medium text-gray-900 mb-2">
-                  Welcome to Instagram!
+                  Welcome to Pulse!
                 </h3>
                 <p className="text-gray-500 mb-4">
-                  Start following people to see their posts in your feed.
+                  Public posts and reels from everyone show here. Follow people to see more.
                 </p>
                 <button
-                  onClick={() => window.location.href = '/explore'}
+                  onClick={() => (window.location.href = '/explore')}
                   className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600"
                 >
                   Explore People
                 </button>
               </div>
             ) : (
-              posts.map((post) => (
-                <PostCard key={post._id?.toString()} post={post} />
-              ))
+              items.map((item) =>
+                item.kind === 'post' ? (
+                  <PostCard key={`post-${item.id}`} post={item.data} />
+                ) : (
+                  <FeedReelCard key={`reel-${item.id}`} reel={item.data} />
+                )
+              )
             )}
           </div>
         </div>
-        
+
         {/* Sidebar */}
         <div className="hidden lg:block">
           <div className="sticky top-8 space-y-6">
@@ -152,7 +195,7 @@ export default function Feed() {
                 </div>
               </div>
             )}
-            
+
             {/* Suggested Users */}
             <SuggestedUsers />
           </div>

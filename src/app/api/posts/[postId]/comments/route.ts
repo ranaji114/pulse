@@ -6,11 +6,11 @@ import { ObjectId } from 'mongodb';
 import { Comment } from '@/models/Post';
 
 export async function GET(
-  request: NextRequest,
-  { params }: { params: { postId: string } }
+  _request: NextRequest,
+  { params }: { params: Promise<{ postId: string }> }
 ) {
   try {
-    const { postId } = params;
+    const { postId } = await params;
     const postObjectId = new ObjectId(postId);
 
     const db = await getDatabase();
@@ -49,7 +49,7 @@ export async function GET(
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { postId: string } }
+  { params }: { params: Promise<{ postId: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions);
@@ -57,7 +57,7 @@ export async function POST(
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const { postId } = params;
+    const { postId } = await params;
     const { content, parentCommentId } = await request.json();
 
     if (!content?.trim()) {
@@ -98,6 +98,22 @@ export async function POST(
       { _id: postObjectId },
       { $inc: { commentsCount: 1 } }
     );
+
+    // Notify the post owner about the comment, but never yourself.
+    if (post.userId.toString() !== session.user.id) {
+      const now = new Date();
+      await db.collection('notifications').insertOne({
+        userId: post.userId,
+        fromUserId: userId,
+        type: 'comment',
+        entityId: postObjectId,
+        entityType: 'post',
+        content: content.trim().slice(0, 80),
+        isRead: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     // If this is a reply, update parent comment replies count
     if (parentCommentId) {

@@ -34,6 +34,23 @@ export interface Conversation {
   updatedAt: Date;
 }
 
+export interface ParticipantUser {
+  _id: ObjectId | string;
+  username: string;
+  fullName?: string;
+  profilePicture?: string;
+  isOnline?: boolean;
+}
+
+export interface MessageView extends Message {
+  sender?: ParticipantUser;
+}
+
+export interface ConversationView extends Omit<Conversation, 'participants' | 'lastMessage'> {
+  participants: ParticipantUser[];
+  lastMessage?: (Message & { sender?: ParticipantUser }) | null;
+}
+
 export interface MessageReaction {
   userId: ObjectId;
   emoji: string;

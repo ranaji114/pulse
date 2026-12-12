@@ -2,12 +2,26 @@
 
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import ExploreGrid from '@/components/explore/ExploreGrid';
 import ExploreTabs from '@/components/explore/ExploreTabs';
 import { Post } from '@/models/Post';
 import { Reel } from '@/models/Reel';
+
+interface SuggestedUser {
+  _id: string;
+  username: string;
+  fullName?: string;
+  profilePicture?: string;
+  isVerified?: boolean;
+  followersCount?: number;
+}
+
+interface TrendingTag {
+  tag: string;
+  count: number;
+}
 
 export default function ExplorePage() {
   const { data: session, status } = useSession();
@@ -15,58 +29,82 @@ export default function ExplorePage() {
   const [activeTab, setActiveTab] = useState('all');
   const [posts, setPosts] = useState<Post[]>([]);
   const [reels, setReels] = useState<Reel[]>([]);
+  const [suggestedUsers, setSuggestedUsers] = useState<SuggestedUser[]>([]);
+  const [trendingHashtags, setTrendingHashtags] = useState<TrendingTag[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (!session) router.push('/auth/signin');
-    if (session) {
-      fetchExploreContent();
-    }
-  }, [session, status, router]);
-
-  const fetchExploreContent = async () => {
+  const fetchExploreContent = useCallback(async () => {
     try {
       setIsLoading(true);
+      setError('');
       const response = await fetch('/api/explore');
       if (response.ok) {
         const data = await response.json();
         setPosts(data.posts);
         setReels(data.reels);
+        setSuggestedUsers(data.suggestedUsers || []);
+        setTrendingHashtags(data.trendingHashtags || []);
+      } else {
+        setError('Could not load explore');
       }
-    } catch (error) {
-      console.error('Error fetching explore content:', error);
+    } catch (caught) {
+      console.error('Error fetching explore content:', caught);
+      setError('Could not load explore');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (!session) {
+      router.push('/auth/signin');
+      return;
+    }
+    fetchExploreContent();
+  }, [session, status, router, fetchExploreContent]);
 
   if (status === 'loading' || isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-gray-900"></div>
-      </div>
+      <MainLayout>
+        <div className="max-w-6xl mx-auto">
+          <div className="h-8 w-40 bg-gray-200 rounded animate-pulse mb-4"></div>
+          <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+            {[...Array(12)].map((_, i) => (
+              <div key={i} className="aspect-square bg-gray-200 rounded animate-pulse"></div>
+            ))}
+          </div>
+        </div>
+      </MainLayout>
     );
   }
 
-  if (!session) {
-    return null;
-  }
+  if (!session) return null;
 
   return (
     <MainLayout>
       <div className="max-w-6xl mx-auto">
-        {/* Header */}
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900 mb-4">Explore</h1>
           <ExploreTabs activeTab={activeTab} onTabChange={setActiveTab} />
         </div>
 
-        {/* Content Grid */}
-        <ExploreGrid 
-          posts={posts} 
-          reels={reels} 
+        {error && (
+          <p className="mb-4 text-sm text-red-600">
+            {error}{' '}
+            <button onClick={fetchExploreContent} className="underline font-medium">
+              Try again
+            </button>
+          </p>
+        )}
+
+        <ExploreGrid
+          posts={posts}
+          reels={reels}
           activeTab={activeTab}
+          suggestedUsers={suggestedUsers}
+          trendingHashtags={trendingHashtags}
         />
       </div>
     </MainLayout>

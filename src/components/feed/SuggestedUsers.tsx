@@ -72,8 +72,8 @@ export default function SuggestedUsers() {
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-gray-900">Suggested for you</h3>
         <Link
-          href="/explore/people"
-          className="text-sm text-blue-500 hover:text-blue-600 font-medium"
+          href="/explore"
+          className="text-sm text-pink-600 hover:text-pink-700 font-medium"
         >
           See All
         </Link>
@@ -116,29 +116,17 @@ export default function SuggestedUsers() {
             </div>
             <button
               onClick={() => handleFollow(user._id.toString())}
-              className="text-blue-500 hover:text-blue-600 font-semibold text-sm"
+              className="text-pink-600 hover:text-pink-700 font-semibold text-sm"
             >
               Follow
             </button>
           </div>
         ))}
       </div>
-      
-      {/* Footer */}
-      <div className="mt-6 pt-4 border-t border-gray-100">
-        <div className="text-xs text-gray-400 space-y-1">
-          <div className="flex flex-wrap gap-2">
-            <Link href="/about" className="hover:underline">About</Link>
-            <Link href="/help" className="hover:underline">Help</Link>
-            <Link href="/press" className="hover:underline">Press</Link>
-            <Link href="/api" className="hover:underline">API</Link>
-            <Link href="/jobs" className="hover:underline">Jobs</Link>
-            <Link href="/privacy" className="hover:underline">Privacy</Link>
-            <Link href="/terms" className="hover:underline">Terms</Link>
-          </div>
-          <p className="mt-2">© 2024 Instagram Clone</p>
-        </div>
-      </div>
+
+      <p className="mt-6 pt-4 border-t border-gray-100 text-xs text-gray-400">
+        © 2026 Pulse
+      </p>
     </div>
   );
 }

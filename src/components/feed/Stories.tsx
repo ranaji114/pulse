@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
+import { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { PlusIcon } from '@heroicons/react/24/outline';
 import { useStore } from '@/store/useStore';
+import StoryViewer from './StoryViewer';
 
 interface StoryUser {
   _id: string;
@@ -14,16 +15,13 @@ interface StoryUser {
 }
 
 export default function Stories() {
-  const { data: session } = useSession();
-  const { stories, setStories } = useStore();
+  const router = useRouter();
+  const { setStories } = useStore();
   const [storyUsers, setStoryUsers] = useState<StoryUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
-  useEffect(() => {
-    fetchStories();
-  }, []);
-
-  const fetchStories = async () => {
+  const fetchStories = useCallback(async () => {
     try {
       const response = await fetch('/api/stories');
       if (response.ok) {
@@ -36,16 +34,21 @@ export default function Stories() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [setStories]);
+
+  useEffect(() => {
+    fetchStories();
+  }, [fetchStories]);
 
   const handleCreateStory = () => {
-    // TODO: Implement story creation
-    console.log('Create story clicked');
+    router.push('/stories/create');
   };
 
   const handleViewStory = (userId: string) => {
-    // TODO: Implement story viewer
-    console.log('View story for user:', userId);
+    const index = storyUsers.findIndex((user) => user._id === userId);
+    if (index >= 0) {
+      setViewerIndex(index);
+    }
   };
 
   if (isLoading) {
@@ -89,7 +92,7 @@ export default function Stories() {
             <div
               className={`story-ring ${
                 user.hasStory && !user.isViewed
-                  ? 'instagram-gradient'
+                  ? 'pulse-gradient'
                   : user.hasStory
                   ? 'bg-gray-300'
                   : 'bg-transparent'
@@ -126,6 +129,14 @@ export default function Stories() {
           </div>
         )}
       </div>
+
+      {viewerIndex !== null && (
+        <StoryViewer
+          users={storyUsers}
+          initialIndex={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
+      )}
     </div>
   );
 }

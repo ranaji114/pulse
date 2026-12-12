@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { Author } from './Author';
 
 export interface Reel {
   _id?: ObjectId;
@@ -26,6 +27,7 @@ export interface Reel {
   allowDuet: boolean;
   createdAt: Date;
   updatedAt: Date;
+  user?: Author;
 }
 
 export interface ReelComment {

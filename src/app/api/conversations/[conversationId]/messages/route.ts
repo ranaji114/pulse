@@ -6,8 +6,8 @@ import { ObjectId } from 'mongodb';
 import { Message } from '@/models/Message';
 
 export async function GET(
-  request: NextRequest,
-  { params }: { params: { conversationId: string } }
+  _request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions);
@@ -15,7 +15,11 @@ export async function GET(
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const { conversationId } = params;
+    const { conversationId } = await params;
+    if (!ObjectId.isValid(conversationId)) {
+      return NextResponse.json({ message: 'Invalid conversation id' }, { status: 400 });
+    }
+
     const conversationObjectId = new ObjectId(conversationId);
     const userId = new ObjectId(session.user.id);
 
@@ -42,6 +46,7 @@ export async function GET(
         isDeleted: { $ne: true },
       })
       .sort({ createdAt: 1 })
+      .limit(200)
       .toArray();
 
     // Get sender details for each message
@@ -74,6 +79,12 @@ export async function GET(
           },
         },
       }
+    );
+
+    // Clear the unread counter for this user
+    await db.collection('conversations').updateOne(
+      { _id: conversationObjectId },
+      { $set: { [`unreadCount.${session.user.id}`]: 0 } }
     );
 
     return NextResponse.json({ messages: messagesWithSenderData });

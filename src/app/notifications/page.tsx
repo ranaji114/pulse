@@ -2,7 +2,7 @@
 
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import Link from 'next/link';
 import MainLayout from '@/components/layout/MainLayout';
@@ -16,15 +16,7 @@ export default function NotificationsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (!session) router.push('/auth/signin');
-    if (session) {
-      fetchNotifications();
-    }
-  }, [session, status, router]);
-
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
       const response = await fetch('/api/notifications');
       if (response.ok) {
@@ -37,7 +29,15 @@ export default function NotificationsPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [setNotifications, setUnreadCount]);
+
+  useEffect(() => {
+    if (status === 'loading') return;
+    if (!session) router.push('/auth/signin');
+    if (session) {
+      fetchNotifications();
+    }
+  }, [session, status, router, fetchNotifications]);
 
   const markAsRead = async (notificationId: string) => {
     try {
@@ -105,12 +105,10 @@ export default function NotificationsPage() {
       case 'like':
       case 'comment':
       case 'mention':
-        return `/posts/${notification.entityId}`;
       case 'follow':
       case 'follow_request':
-        return `/profile/${notification.fromUserId}`;
       case 'story_view':
-        return `/stories/${notification.entityId}`;
+        return `/profile/${notification.fromUserId}`;
       case 'message':
       case 'call':
         return '/messages';
@@ -219,15 +217,27 @@ export default function NotificationsPage() {
                     >
                       <div className="flex items-start space-x-3">
                         {/* Avatar */}
-                        <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center flex-shrink-0">
-                          <span className="text-sm font-semibold text-gray-600">U</span>
+                        <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                          {notification.fromUser?.profilePicture ? (
+                            <img
+                              className="w-full h-full object-cover"
+                              src={notification.fromUser.profilePicture}
+                              alt={notification.fromUser.username}
+                            />
+                          ) : (
+                            <span className="text-sm font-semibold text-gray-600">
+                              {notification.fromUser?.username?.charAt(0).toUpperCase() || 'U'}
+                            </span>
+                          )}
                         </div>
 
                         {/* Content */}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center space-x-2">
                             <p className="text-sm text-gray-900">
-                              <span className="font-semibold">username</span>
+                              <span className="font-semibold">
+                                {notification.fromUser?.username || 'user'}
+                              </span>
                               {' '}
                               <span>{getNotificationText(notification)}</span>
                             </p>
@@ -238,7 +248,7 @@ export default function NotificationsPage() {
 
                           {notification.content && (
                             <p className="text-sm text-gray-600 mt-1 line-clamp-2">
-                              "{notification.content}"
+                              &quot;{notification.content}&quot;
                             </p>
                           )}
 
@@ -246,18 +256,6 @@ export default function NotificationsPage() {
                             {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
                           </p>
                         </div>
-
-                        {/* Action buttons for follow requests */}
-                        {notification.type === 'follow_request' && !notification.isRead && (
-                          <div className="flex space-x-2">
-                            <button className="px-3 py-1 bg-blue-500 text-white text-sm rounded-md hover:bg-blue-600">
-                              Accept
-                            </button>
-                            <button className="px-3 py-1 bg-gray-200 text-gray-700 text-sm rounded-md hover:bg-gray-300">
-                              Decline
-                            </button>
-                          </div>
-                        )}
                       </div>
                     </Link>
                   </div>

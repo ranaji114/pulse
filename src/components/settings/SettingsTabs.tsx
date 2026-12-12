@@ -5,9 +5,6 @@ import {
   LockClosedIcon,
   BellIcon,
   ShieldCheckIcon,
-  CreditCardIcon,
-  QuestionMarkCircleIcon,
-  InformationCircleIcon,
 } from '@heroicons/react/24/outline';
 
 interface SettingsTabsProps {
@@ -21,9 +18,6 @@ export default function SettingsTabs({ activeTab, onTabChange }: SettingsTabsPro
     { id: 'privacy', label: 'Privacy', icon: LockClosedIcon },
     { id: 'notifications', label: 'Notifications', icon: BellIcon },
     { id: 'security', label: 'Security', icon: ShieldCheckIcon },
-    { id: 'billing', label: 'Billing', icon: CreditCardIcon },
-    { id: 'help', label: 'Help', icon: QuestionMarkCircleIcon },
-    { id: 'about', label: 'About', icon: InformationCircleIcon },
   ];
 
   return (

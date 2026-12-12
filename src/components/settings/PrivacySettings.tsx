@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
 import { Switch } from '@headlessui/react';
 
 export default function PrivacySettings() {
-  const { data: session } = useSession();
   const [settings, setSettings] = useState({
     isPrivateAccount: false,
     allowTagging: 'everyone',
@@ -214,7 +212,7 @@ export default function PrivacySettings() {
           <div>
             <h4 className="font-medium text-gray-900">Show Online Status</h4>
             <p className="text-sm text-gray-600">
-              Let others see when you're active on Instagram
+              Let others see when you&apos;re active on Pulse
             </p>
           </div>
           <Switch
@@ -237,7 +235,7 @@ export default function PrivacySettings() {
           <div>
             <h4 className="font-medium text-gray-900">Read Receipts</h4>
             <p className="text-sm text-gray-600">
-              Let others see when you've read their messages
+              Let others see when you&apos;ve read their messages
             </p>
           </div>
           <Switch

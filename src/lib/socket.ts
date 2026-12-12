@@ -13,16 +13,18 @@ class SocketManager {
     return SocketManager.instance;
   }
 
-  connect(userId: string): Socket {
+  connect(token: string): Socket {
     if (!this.socket) {
       this.socket = io(process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3001', {
-        auth: {
-          userId,
-        },
+        auth: { token },
       });
 
       this.socket.on('connect', () => {
         console.log('Connected to socket server');
+      });
+
+      this.socket.on('connect_error', (error) => {
+        console.error('Socket connection error:', error.message);
       });
 
       this.socket.on('disconnect', () => {
@@ -42,24 +44,6 @@ class SocketManager {
 
   getSocket(): Socket | null {
     return this.socket;
-  }
-
-  emit(event: string, data: any): void {
-    if (this.socket) {
-      this.socket.emit(event, data);
-    }
-  }
-
-  on(event: string, callback: (data: any) => void): void {
-    if (this.socket) {
-      this.socket.on(event, callback);
-    }
-  }
-
-  off(event: string, callback?: (data: any) => void): void {
-    if (this.socket) {
-      this.socket.off(event, callback);
-    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { connectToDatabase } from '@/lib/mongodb';
+import { getDatabase } from '@/lib/mongodb';
 
 export async function GET() {
   try {
@@ -11,7 +11,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { db } = await connectToDatabase();
+    const db = await getDatabase();
     
     // Get user's notification settings
     const user = await db.collection('users').findOne(
@@ -64,7 +64,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const settings = await request.json();
-    const { db } = await connectToDatabase();
+    const db = await getDatabase();
 
     // Update user's notification settings
     await db.collection('users').updateOne(

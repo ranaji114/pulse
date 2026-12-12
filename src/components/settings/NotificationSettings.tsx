@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
 import { Switch } from '@headlessui/react';
 
 export default function NotificationSettings() {
-  const { data: session } = useSession();
   const [settings, setSettings] = useState({
     // Push notifications
     pushNotifications: true,

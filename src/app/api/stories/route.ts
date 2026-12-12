@@ -4,9 +4,10 @@ import { authOptions } from '@/lib/auth';
 import { getDatabase } from '@/lib/mongodb';
 import { ObjectId } from 'mongodb';
 import { Story } from '@/models/Post';
+import { uploadBuffer } from '@/lib/cloudinary';
 import sharp from 'sharp';
 
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
@@ -108,20 +109,23 @@ export async function POST(request: NextRequest) {
     let mediaType: 'image' | 'video' = 'image';
 
     if (media.type.startsWith('image/')) {
-      // Process image
       const processedBuffer = await sharp(mediaBuffer)
         .resize(1080, 1920, {
           fit: 'cover',
-          position: 'center'
+          position: 'center',
         })
         .jpeg({ quality: 85 })
         .toBuffer();
 
-      mediaUrl = `data:image/jpeg;base64,${processedBuffer.toString('base64')}`;
+      const uploaded = await uploadBuffer(processedBuffer, { folder: 'pulse/stories' });
+      mediaUrl = uploaded.url;
       mediaType = 'image';
     } else if (media.type.startsWith('video/')) {
-      // For video, store as base64 (in production, upload to cloud storage)
-      mediaUrl = `data:${media.type};base64,${mediaBuffer.toString('base64')}`;
+      const uploaded = await uploadBuffer(mediaBuffer, {
+        folder: 'pulse/stories',
+        resourceType: 'video',
+      });
+      mediaUrl = uploaded.url;
       mediaType = 'video';
     }
 
@@ -148,6 +152,7 @@ export async function POST(request: NextRequest) {
       viewsCount: 0,
       expiresAt,
       createdAt: new Date(),
+      textOverlays: overlays,
     };
 
     const result = await db.collection<Story>('stories').insertOne(newStory);

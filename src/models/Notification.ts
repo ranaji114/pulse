@@ -1,4 +1,5 @@
 import { ObjectId } from 'mongodb';
+import { Author } from './Author';
 
 export interface Notification {
   _id?: ObjectId;
@@ -11,6 +12,7 @@ export interface Notification {
   isRead: boolean;
   createdAt: Date;
   updatedAt: Date;
+  fromUser?: Author;
 }
 
 export interface NotificationSettings {
