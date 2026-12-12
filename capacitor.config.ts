@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'public',
   // The app backend is hosted; the APK loads it inside a native WebView.
   server: {
-    url: 'https://hitachi-shadow-slightly-cordless.trycloudflare.com',
+    url: 'https://pulse-kappa-flame.vercel.app',
     cleartext: false,
   },
   android: {
